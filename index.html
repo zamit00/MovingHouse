@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1e3a8a">
+<meta name="description" content="ניהול משימות ותזכורות למעבר דירה">
+<title>מעבר דירה – ניהול משימות</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="wrap top__in">
+    <div>
+      <h1>מעבר דירה</h1>
+      <p class="sub">ניהול משימות ותזכורות</p>
+    </div>
+    <div class="top__actions">
+      <button class="btn btn--white" id="addBtn" type="button"><svg class="ic"><use href="#i-plus"/></svg>משימה חדשה</button>
+      <div class="menu">
+        <button class="btn btn--light btn--icon" id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="אפשרויות"><svg class="ic"><use href="#i-more"/></svg></button>
+        <div class="menu__list" id="menuList" role="menu" hidden>
+          <button type="button" role="menuitem" data-menu="ics">ייצוא משימות פתוחות ליומן (‎.ics)</button>
+          <button type="button" role="menuitem" data-menu="notify">הפעלת התראות בדפדפן</button>
+          <hr>
+          <button type="button" role="menuitem" data-menu="export">שמירת גיבוי (JSON)</button>
+          <button type="button" role="menuitem" data-menu="import">טעינת גיבוי</button>
+          <hr>
+          <button type="button" role="menuitem" data-menu="reset" class="danger">איפוס לרשימת ברירת המחדל</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="wrap stats" id="stats"></div>
+</header>
+
+<main class="wrap">
+  <section class="filters" id="filters" aria-label="סינון משימות">
+    <div class="filters__row">
+      <label class="search">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input class="ctl" type="search" id="q" placeholder="חיפוש בכותרת או בהערות…" aria-label="חיפוש">
+      </label>
+      <button class="btn btn--ghost" id="filtersToggle" type="button" aria-expanded="false" aria-controls="filtersPanel">
+        <svg class="ic"><use href="#i-filter"/></svg>סינון<span class="badge" id="fCount" hidden></span>
+      </button>
+    </div>
+    <div class="filters__grid" id="filtersPanel">
+      <label>סטטוס
+        <select class="ctl" id="fStatus">
+          <option value="all">הכל</option>
+          <option value="open">פתוחות (לא הושלמו)</option>
+          <option value="todo">לביצוע</option>
+          <option value="progress">בתהליך</option>
+          <option value="waiting">ממתין לגורם חיצוני</option>
+          <option value="done">הושלם</option>
+        </select>
+      </label>
+      <label>מועד
+        <select class="ctl" id="fRange">
+          <option value="all">כל המועדים</option>
+          <option value="today">היום</option>
+          <option value="week">7 הימים הקרובים</option>
+          <option value="overdue">באיחור</option>
+          <option value="nodate">ללא מועד</option>
+          <option value="custom">טווח מותאם</option>
+        </select>
+      </label>
+      <label>מתאריך<input class="ctl" type="date" id="fFrom"></label>
+      <label>עד תאריך<input class="ctl" type="date" id="fTo"></label>
+      <label>מיון
+        <select class="ctl" id="fSort">
+          <option value="date">לפי מועד</option>
+          <option value="cat">לפי נושא</option>
+          <option value="status">לפי סטטוס</option>
+        </select>
+      </label>
+      <button class="btn btn--ghost" id="clearFilters" type="button">ניקוי סינון</button>
+    </div>
+    <nav class="chips" id="chips" aria-label="נושאים"></nav>
+  </section>
+
+  <div id="list" class="list" aria-live="polite"></div>
+</main>
+
+<button class="fab" id="fab" type="button" aria-label="משימה חדשה"><svg class="ic"><use href="#i-plus"/></svg></button>
+
+<dialog id="dlg" class="dlg" aria-labelledby="dlgTitle">
+  <form id="form" class="dlg__form" novalidate>
+    <div class="dlg__head">
+      <h2 id="dlgTitle">משימה חדשה</h2>
+      <button type="button" class="btn btn--ghost btn--icon" data-close aria-label="סגירה"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <input type="hidden" name="tid">
+    <label class="fld">כותרת *<input class="ctl" name="title" required maxlength="120" autocomplete="off"></label>
+    <div class="fld-row">
+      <label class="fld">נושא<select class="ctl" name="cat"></select></label>
+      <label class="fld">סטטוס<select class="ctl" name="status"></select></label>
+    </div>
+    <div class="fld-row">
+      <label class="fld">תאריך<input class="ctl" type="date" name="date"></label>
+      <label class="fld">שעה<input class="ctl" type="time" name="time"></label>
+    </div>
+    <label class="fld">הערות<textarea class="ctl" name="notes" rows="4" maxlength="2000" placeholder="טלפונים, מספרי לקוח, פרטים חשובים…"></textarea></label>
+    <div class="dlg__foot">
+      <button type="button" class="btn btn--danger" id="delBtn">מחיקה</button>
+      <span class="sp"></span>
+      <button type="button" class="btn btn--ghost" data-close>ביטול</button>
+      <button type="submit" class="btn btn--primary">שמירה</button>
+    </div>
+  </form>
+</dialog>
+
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js" defer></script>
+</body>
+</html>
