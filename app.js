@@ -1,7 +1,6 @@
 /* מעבר דירה – ניהול משימות | app.js */
 (() => {
   'use strict';
-
   const KEY = 'moveTasks.v1', FKEY = 'moveTasks.filter', NKEY = 'moveTasks.notified';
 
   const CATS = {
