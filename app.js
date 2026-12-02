@@ -287,3 +287,190 @@ ${t.date ? '<button class="btn btn--ghost btn--icon btn--sm" type="button" data-
     el.dlg.close();
     toast(t ? 'המשימה עודכנה' : 'המשימה נוספה');
   });
+  F('date').addEventListener('input', () => F('date').setCustomValidity(''));
+  F('time').addEventListener('input', () => F('date').setCustomValidity(''));
+
+  el.delBtn.addEventListener('click', () => {
+    const id = F('tid').value;
+    if (!id || !confirm('למחוק את המשימה? לא ניתן לשחזר.')) return;
+    tasks = tasks.filter(t => t.id !== id);
+    commit();
+    el.dlg.close();
+    toast('המשימה נמחקה');
+  });
+  el.dlg.addEventListener('click', e => {
+    if (e.target === el.dlg || e.target.closest('[data-close]')) el.dlg.close();
+  });
+
+  /* ---------- calendar (.ics) ---------- */
+  const icsEsc = s => s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+  const compact = s => s.replace(/-/g, '');
+  function icsEvent(t) {
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    let when;
+    if (t.time) {
+      const [y, mo, d] = t.date.split('-').map(Number), [h, m] = t.time.split(':').map(Number);
+      const end = new Date(y, mo - 1, d, h + 1, m);
+      when = `DTSTART:${compact(t.date)}T${t.time.replace(':', '')}00\r\nDTEND:${compact(ymd(end))}T${pad(end.getHours())}${pad(end.getMinutes())}00`;
+    } else {
+      when = `DTSTART;VALUE=DATE:${compact(t.date)}\r\nDTEND;VALUE=DATE:${compact(addDays(t.date, 1))}`;
+    }
+    return ['BEGIN:VEVENT', `UID:${t.id}@move-tasks`, `DTSTAMP:${stamp}`, when,
+      `SUMMARY:${icsEsc(t.title)}`, t.notes && `DESCRIPTION:${icsEsc(t.notes)}`, `CATEGORIES:${icsEsc(CATS[t.cat].n)}`,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(t.title)}`, t.time ? 'TRIGGER:-PT30M' : 'TRIGGER:PT9H', 'END:VALARM',
+      'END:VEVENT'].filter(Boolean).join('\r\n');
+  }
+  const icsWrap = body => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//move-tasks//HE\r\nCALSCALE:GREGORIAN\r\n${body}\r\nEND:VCALENDAR\r\n`;
+
+  function download(name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /* ---------- browser notifications ---------- */
+  let notified;
+  try { notified = new Set(JSON.parse(localStorage.getItem(NKEY)) || []); } catch { notified = new Set(); }
+  function checkReminders() {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const now = new Date(), today = ymd(now), nowMin = now.getHours() * 60 + now.getMinutes();
+    let changed = false;
+    for (const t of tasks) {
+      if (t.status === 'done' || t.date !== today) continue;
+      const key = `${t.id}|${t.date}|${t.time}`;
+      if (notified.has(key)) continue;
+      if (t.time) { const [h, m] = t.time.split(':').map(Number); if (h * 60 + m - 15 > nowMin) continue; }
+      try { new Notification('תזכורת: ' + t.title, { body: t.time ? `היום בשעה ${t.time}` : 'מתוכנן להיום', tag: key, lang: 'he', dir: 'rtl' }); }
+      catch { toast('תזכורת: ' + t.title); }
+      notified.add(key); changed = true;
+    }
+    if (changed) { try { localStorage.setItem(NKEY, JSON.stringify([...notified].slice(-300))); } catch { /* ignore */ } }
+  }
+
+  /* ---------- events ---------- */
+  el.list.addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn || btn.dataset.act === 'status') return;
+    const t = byId(btn.closest('.card').dataset.id);
+    if (!t) return;
+    if (btn.dataset.act === 'toggle') {
+      t.status = t.status === 'done' ? 'todo' : 'done'; t.updated = Date.now();
+      commit();
+      if (t.status === 'done') toast('כל הכבוד! המשימה הושלמה');
+    } else if (btn.dataset.act === 'edit') openDlg(t);
+    else if (btn.dataset.act === 'ics') download('move-task.ics', icsWrap(icsEvent(t)), 'text/calendar;charset=utf-8');
+  });
+  el.list.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card__main')) {
+      e.preventDefault();
+      const t = byId(e.target.closest('.card').dataset.id);
+      if (t) openDlg(t);
+    }
+  });
+  el.list.addEventListener('change', e => {
+    if (!e.target.matches('.status')) return;
+    const t = byId(e.target.closest('.card').dataset.id);
+    if (t) { t.status = e.target.value; t.updated = Date.now(); commit(); toast(`הסטטוס עודכן: ${STATUS[t.status]}`); }
+  });
+
+  el.chips.addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) setFilter({ cat: b.dataset.cat }); });
+  el.stats.addEventListener('click', e => {
+    const b = e.target.closest('[data-kpi]');
+    if (!b) return;
+    const k = b.dataset.kpi;
+    setFilter(k === 'overdue' ? { status: 'all', range: 'overdue', from: '', to: '' }
+      : { status: k, range: filter.range === 'overdue' ? 'all' : filter.range });
+  });
+
+  let qT;
+  el.q.addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(() => setFilter({ q: el.q.value }), 160); });
+  el.fStatus.addEventListener('change', () => setFilter({ status: el.fStatus.value }));
+  el.fSort.addEventListener('change', () => setFilter({ sort: el.fSort.value }));
+  el.fRange.addEventListener('change', () => {
+    const r = el.fRange.value;
+    setFilter(r === 'custom' ? { range: r } : { range: r, from: '', to: '' });
+    if (r === 'custom') el.fFrom.focus();
+  });
+  const onDates = () => {
+    let from = el.fFrom.value, to = el.fTo.value;
+    if (from && to && from > to) [from, to] = [to, from];
+    setFilter({ from, to, range: from || to ? 'custom' : 'all' });
+  };
+  el.fFrom.addEventListener('change', onDates);
+  el.fTo.addEventListener('change', onDates);
+  el.clearFilters.addEventListener('click', () => setFilter({ ...DEF_FILTER, sort: filter.sort }));
+  el.filtersToggle.addEventListener('click', () => {
+    const open = el.filters.classList.toggle('is-open');
+    el.filtersToggle.setAttribute('aria-expanded', open);
+  });
+
+  el.addBtn.addEventListener('click', () => openDlg());
+  el.fab.addEventListener('click', () => openDlg());
+
+  const closeMenu = () => { el.menuList.hidden = true; el.menuBtn.setAttribute('aria-expanded', 'false'); };
+  el.menuBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    el.menuList.hidden = !el.menuList.hidden;
+    el.menuBtn.setAttribute('aria-expanded', String(!el.menuList.hidden));
+  });
+  document.addEventListener('click', e => { if (!el.menuList.hidden && !e.target.closest('.menu')) closeMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+
+  el.menuList.addEventListener('click', async e => {
+    const b = e.target.closest('[data-menu]');
+    if (!b) return;
+    closeMenu();
+    switch (b.dataset.menu) {
+      case 'ics': {
+        const dated = tasks.filter(t => t.date && t.status !== 'done');
+        if (!dated.length) return toast('אין משימות פתוחות עם תאריך');
+        download('move-tasks.ics', icsWrap(dated.map(icsEvent).join('\r\n')), 'text/calendar;charset=utf-8');
+        return toast(`יוצאו ${dated.length} משימות ליומן`);
+      }
+      case 'notify': {
+        if (!('Notification' in window)) return toast('הדפדפן אינו תומך בהתראות');
+        const p = await Notification.requestPermission();
+        if (p === 'granted') { toast('התראות הופעלו (כשהאפליקציה פתוחה)'); checkReminders(); }
+        else toast('ההרשאה להתראות לא אושרה');
+        return;
+      }
+      case 'export':
+        download(`move-tasks-${todayStr()}.json`, JSON.stringify({ app: 'move-tasks', version: 1, exported: new Date().toISOString(), tasks }, null, 2), 'application/json');
+        return toast('הגיבוי נשמר');
+      case 'import':
+        return el.importFile.click();
+      case 'reset':
+        if (!confirm('לאפס את כל המשימות לרשימת ברירת המחדל? כל השינויים יימחקו.')) return;
+        tasks = seed(); commit(); return toast('הרשימה אופסה');
+    }
+  });
+
+  el.importFile.addEventListener('change', async () => {
+    const f = el.importFile.files[0];
+    el.importFile.value = '';
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      const list = (Array.isArray(data) ? data : data.tasks).map(normalize).filter(Boolean);
+      if (!list.length) throw new Error('empty');
+      if (!confirm(`לייבא ${list.length} משימות? המשימות הקיימות יוחלפו.`)) return;
+      tasks = list; commit(); toast('הגיבוי יובא בהצלחה');
+    } catch { toast('קובץ גיבוי לא תקין'); }
+  });
+
+  // סנכרון בין לשוניות
+  window.addEventListener('storage', e => { if (e.key === KEY) { tasks = load(); renderAll(); } });
+
+  // בדיקה כל דקה: תזכורות + עדכון "באיחור"
+  setInterval(() => {
+    checkReminders();
+    if (document.hidden) return;
+    const now = new Date();
+    if (tasks.reduce((n, t) => n + isOverdue(t, now), 0) !== lastLate) renderAll();
+  }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkReminders(); renderAll(); } });
+
+  renderAll();
+  checkReminders();
+})();
